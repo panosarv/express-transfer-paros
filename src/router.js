@@ -1,44 +1,50 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import Home from './pages/Home.vue';
-import Fleet from './pages/Fleet.vue';
-import Book from './pages/Book.vue';
-import ServiceDetail from './pages/ServiceDetail.vue';
-import TourDetail from './pages/TourDetail.vue';
+import { TOUR_NAMES } from './data/tour-names';
 
-const DEFAULT_TITLE = 'Express Transfer Paros | Transfer Services in Paros';
+const NAME = 'Express Transfer Paros';
+const DEFAULT_TITLE = `${NAME} | Transfer Services in Paros`;
+const DEFAULT_DESC = 'Private airport, port and hotel transfers and island tours on Paros, Greece, with a local driver. Book online, by phone or on WhatsApp.';
+
+const section = (path, title, description) => ({ path: `/${path}`, component: Home, meta: { scrollTo: `#${path}`, title: `${title} | ${NAME}`, description } });
 
 const routes = [
-  { path: '/', component: Home, meta: { title: DEFAULT_TITLE } },
-  { path: '/vehicles', component: Fleet, meta: { title: 'Our Fleet | Express Transfer Paros' } },
-  // renamed booking path to match the TourDetail link
-  { path: '/booking', component: Book, meta: { title: 'Book a Transfer | Express Transfer Paros' } },
-  // existing service details
-  { path: '/services/:service', component: ServiceDetail },
-  // new tour detail page
-  { path: '/tours/:id', component: TourDetail },
-  // section routes — same Home page, scroll to section
-  { path: '/contact', component: Home, meta: { scrollTo: '#contact', title: 'Contact Us | Express Transfer Paros' } },
-  { path: '/tours', component: Home, meta: { scrollTo: '#tours', title: 'Tours in Paros | Express Transfer Paros' } },
-  { path: '/fleet', component: Home, meta: { scrollTo: '#fleet', title: 'Our Fleet | Express Transfer Paros' } },
-  { path: '/services', component: Home, meta: { scrollTo: '#services', title: 'Transfer Services | Express Transfer Paros' } },
-  { path: '/about', component: Home, meta: { scrollTo: '#about', title: 'About Us | Express Transfer Paros' } },
-  { path: '/reviews', component: Home, meta: { scrollTo: '#reviews', title: 'Customer Reviews | Express Transfer Paros' } },
-  // fallback
-  { path: '/:notFound(.*)', redirect: '/' }
+  { path: '/', component: Home },
+  { path: '/vehicles', component: () => import('./pages/Fleet.vue'), meta: { title: `Our Fleet | ${NAME}`, description: 'A Mercedes Vito for up to 8 passengers and a Skoda Scala for up to 4, with a professional driver on Paros.' } },
+  { path: '/booking', component: () => import('./pages/Book.vue'), meta: { title: `Book a Transfer | ${NAME}`, description: 'Request a private transfer or island tour on Paros. Choose your route and a time that suits you.', bare: true } },
+  { path: '/services/:service', redirect: '/services' },
+  { path: '/tours/:id', component: () => import('./pages/TourDetail.vue') },
+  section('contact', 'Contact Us'),
+  section('tours', 'Tours in Paros', 'Five private tours of Paros: history, beaches, half day, full day, or a route you design yourself.'),
+  section('fleet', 'Our Fleet'),
+  section('services', 'Transfer Services', 'Airport, port and hotel transfers, island tours, weddings and hourly hire on Paros, with prices.'),
+  section('about', 'About Us'),
+  section('reviews', 'Customer Reviews'),
+  { path: '/:notFound(.*)', redirect: '/' },
 ];
 
 const router = createRouter({
   history: createWebHistory(),
   routes,
-  scrollBehavior(to) {
-    const target = to.hash || to.meta?.scrollTo;
-    if (target) return { el: target, behavior: 'smooth' };
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved;
+    const el = to.hash || to.meta.scrollTo;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || !from.matched.length;
+    if (el) return { el, top: 56, behavior: calm ? 'auto' : 'smooth' };
     return { top: 0 };
-  }
+  },
 });
 
+const setMeta = (selector, value) => document.querySelector(selector)?.setAttribute('content', value);
+
 router.afterEach((to) => {
-  document.title = to.meta?.title || DEFAULT_TITLE;
+  const tour = to.params.id && TOUR_NAMES[to.params.id];
+  const title = tour ? `${tour} of Paros | ${NAME}` : to.meta.title || DEFAULT_TITLE;
+  const description = tour ? `${tour} on Paros with a private driver: route, stops, times and booking.` : to.meta.description || DEFAULT_DESC;
+  document.title = title;
+  setMeta('meta[name="description"]', description);
+  setMeta('meta[property="og:title"]', title);
+  setMeta('meta[property="og:description"]', description);
 });
 
 export default router;
