@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { PLACES, placeKeyFor } from '../../data/places';
-import { routeBetween } from '../../data/route';
+import { knownKm } from '../../booking/price';
 import { loadTerrain } from '../../hero/load-terrain';
 import PlaceSign from '../PlaceSign.vue';
 import { trip, openBooking } from '../../booking/store';
@@ -21,7 +21,7 @@ const chosen = computed(() => {
   return a && b && a !== b ? [a, b] : null;
 });
 const route = computed(() => chosen.value || ['airport', 'naoussa']);
-const km = computed(() => routeBetween(...route.value).km);
+const km = computed(() => knownKm(...route.value.map((k) => PLACES[k].booking)));
 
 let hero = null, cleanup = [], gone = false;
 

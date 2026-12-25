@@ -21,7 +21,7 @@ npm run images   # rebuild web images from the originals in src/assets
 - In Formspree, the form's own reCAPTCHA must be off (Settings, Spam protection). It blocks forms that stay on the page.
 - Nothing checks for two bookings at the same time.
 
-The server needs two environment variables in Netlify (Functions scope, for production and deploy previews). Redeploy after changing them.
+The live site is the Netlify project `guileless-starlight-c83c37`; `express-transfer-paros` is a copy without the keys. The server needs two environment variables in Netlify (Functions scope, for production and deploy previews). Redeploy after changing them.
 
 | Variable | Where it comes from |
 | --- | --- |
@@ -36,5 +36,6 @@ The server needs two environment variables in Netlify (Functions scope, for prod
 - `src/booking`: trip checks, prices, the 24-hour rule, sending
 - `netlify/functions`: place search, prices for custom places, Stripe payment
 - `src/hero`: the opening scene (van drive, water, 3D island). `timeline.js` sets when each part happens
+- `scripts/build-distances.mjs`: rebuilds the driving distances behind the prices. Run it after changing a place in `src/data/places.js`
 - `scripts/build-terrain.mjs`: rebuilds the island height map, `public/hero/terrain.png`, from Terrain Tiles (EU-DEM and SRTM elevation data)
 - `scripts/build-map.mjs`: rebuilds the map from OpenStreetMap data (© OpenStreetMap contributors, ODbL)

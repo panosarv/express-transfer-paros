@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getQuote, hasFixedPrice, knownKm, labelOf, placeAt, positionOf, priceFor } from '../src/booking/price.js';
+import { PLACES } from '../src/data/places.js';
 import { bookingStatus, parosTime, parosToday } from '../src/booking/when.js';
 import { emptyTrip, formspreePayload, tripSummary } from '../src/booking/trip.js';
 import { checkoutParams, refuse } from '../netlify/lib/checkout.mjs';
 import { quote } from '../netlify/lib/quote.mjs';
 import checkout from '../netlify/functions/checkout.mjs';
-import places from '../netlify/functions/places.mjs';
+import places, { matches } from '../netlify/functions/places.mjs';
 
 const AIRPORT = 'Paros National Airport (PAS)', HOTEL = placeAt('Hotel  Senia', 37.1251, 25.2412);
 const now = Date.parse('2027-06-01T09:00:00Z'); // noon on Paros
@@ -88,6 +89,15 @@ test('the server sets the price: a changed amount never reaches Stripe', async (
   assert.equal(new URLSearchParams(good[0].body).get('line_items[0][price_data][unit_amount]'), '6000');
   assert.equal(good[0].headers['Idempotency-Key'], good[1].headers['Idempotency-Key']);
   await withFetch(() => [401, { error: { message: 'bad key' } }], async () => { const r = await post(booking(late)); assert.equal(r.status, 502); assert.ok(!(await r.text()).includes('bad key')); });
+});
+test('every pair of places in the form has a driving distance', () => {
+  const all = Object.values(PLACES).map((p) => p.booking).filter(Boolean);
+  for (const a of all) for (const b of all) if (a !== b) { assert.ok(knownKm(a, b) > 0, `${a} to ${b}`); assert.equal(knownKm(a, b), knownKm(b, a)); }
+  assert.equal(knownKm(AIRPORT, 'Lefkes Village'), 21);
+});
+test('search drops names that only look similar', () => {
+  assert.ok(!matches('Parilio', 'Parikia')); assert.ok(!matches('Hotel Dina', 'Hotel Stella'));
+  assert.ok(matches('Naousa', 'Naoussa')); assert.ok(matches('hotel sen', 'Hotel Senia')); assert.ok(matches('Παροικιά', 'Parikia')); assert.ok(matches('hotel', 'Hotel Senia'));
 });
 test('search keeps only real places on Paros', async () => {
   const x = (name, lat, lon, result_type = 'amenity') => ({ name, lat, lon, result_type, address_line2: 'Naoussa' });

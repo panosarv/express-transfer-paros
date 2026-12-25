@@ -1,6 +1,6 @@
 // Transfer prices. Used by the booking form and by the server, so both always agree.
 import { PLACES, placeKeyFor } from '../data/places.js';
-import { routeBetween } from '../data/route.js';
+import roadKm from '../data/road-km.json' with { type: 'json' };
 
 export const BASE_PRICE = 36;    // euros, covers the first BASE_KM
 export const BASE_KM = 8;
@@ -33,7 +33,7 @@ export const onParos = ([lat, lng]) => lng >= PAROS[0] && lat >= PAROS[1] && lng
 /** Road km between two places on our own list, or null when either is somewhere else. */
 export function knownKm(from, to) {
   const [a, b] = [placeKeyFor(from), placeKeyFor(to)];
-  return a && b && a !== b ? routeBetween(a, b)?.km ?? null : null;
+  return a && b ? roadKm[`${a}-${b}`] ?? roadKm[`${b}-${a}`] ?? null : null;
 }
 
 /** Weddings and hourly hire are priced by hand, and so are tours. */
