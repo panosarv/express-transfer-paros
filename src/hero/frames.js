@@ -22,7 +22,7 @@ export function createFrames(count, urlFor, onArrive, reach) {
   }
   async function get(i) {
     try {
-      const r = await fetch(urlFor(i), { signal: abort.signal });
+      const r = await fetch(urlFor(i), { signal: abort.signal, priority: i % 8 ? 'low' : 'auto' });
       if (r.ok) { blobs[i] = await r.blob(); if (Math.abs(i - centre) <= reach || bitmaps.size < 2) decode(i); }
     } catch { /* offline or left the page */ }
   }

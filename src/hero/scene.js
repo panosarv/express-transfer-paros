@@ -5,16 +5,16 @@ import {
 import { createFrames } from './frames.js';
 import { createIsland } from './island.js';
 import { quad, screen, tank } from './shaders.js';
-import { ROUTE, TIDES, VAN_END, clamp, framesAt, ramp, sceneAt } from './timeline.js';
+import { ROUTE, TIDES, VAN_END, clamp, framesAt, limitFor, ramp, sceneAt } from './timeline.js';
 import times from './timing.json';
 
 const PHOTOS = ['kolymbithres', 'santamaria'];
 
 /**
- * Draws the hero. `onFrame({ p, marks })` runs every drawn frame with the eased
+ * Draws the hero. `terrain` is the promise from loadTerrain(). `onFrame({ p, marks })` runs every drawn frame with the eased
  * scroll position, so the words on top move with the picture.
  */
-export function createHero(canvas, { small, onReady, onFrame, onFail }) {
+export function createHero(canvas, { small, terrain, onReady, onFrame, onFail }) {
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap; renderer.shadowMap.autoUpdate = false;
@@ -45,25 +45,28 @@ export function createHero(canvas, { small, onReady, onFrame, onFail }) {
   const frames = createFrames(times.length, (i) => `${dir}/${String(i + 1).padStart(3, '0')}.webp`, () => {}, small ? 5 : 7);
   const slots = [0, 1].map(() => ({ i: -1, tex: newTexture() }));
   const photos = PHOTOS.map(() => null);
-  let photosAsked = false;
+  const states = ['waiting', 'waiting', 'waiting'];
+  let photosAsked = false, held = false;
 
   function askPhotos() {
     photosAsked = true;
     PHOTOS.forEach(async (name, i) => {
       try {
-        const r = await fetch(`${dir}/${name}.webp`);
+        const r = await fetch(`${dir}/${name}.webp`, { priority: 'high' });
         const image = await createImageBitmap(await r.blob());
         if (dead) return image.close();
         photos[i] = newTexture(); photos[i].image = image; photos[i].needsUpdate = true;
         renderer.initTexture(photos[i]); // upload now, not in the middle of a scroll
-      } catch { /* the tide skips a photo that never arrives */ }
+        states[i] = 'ready';
+      } catch { states[i] = 'failed'; }
     });
   }
   async function askIsland() {
     islandAsked = true;
     try {
-      const made = await createIsland(small);
-      if (dead) return made.dispose();
+      const shape = await terrain;
+      if (dead) return;
+      const made = createIsland(small, shape);
       made.setRoute(...route); made.resize(canvas.clientWidth, canvas.clientHeight);
       // Compile for the target it is drawn into, or three.js compiles it all again on first use.
       renderer.setRenderTarget(isleShot);
@@ -77,8 +80,8 @@ export function createHero(canvas, { small, onReady, onFrame, onFail }) {
         step(isleShot);
       }
       renderer.setRenderTarget(null);
-      island = made;
-    } catch (e) { console.warn('Island unavailable', e); }
+      island = made; states[2] = 'ready';
+    } catch (e) { states[2] = 'failed'; console.warn('Island unavailable', e); }
   }
 
   // Cover the screen with an image, optionally zoomed, with a chosen horizontal focus.
@@ -128,14 +131,19 @@ export function createHero(canvas, { small, onReady, onFrame, onFail }) {
     const gap = Math.min(100, now - last || 16), dt = Math.min(0.05, gap / 1000);
     last = now; clock += dt;
     const before = p;
-    p += (want - p) * (1 - Math.exp(-dt * 7.5));
-    if (Math.abs(want - p) < 0.00004) p = want;
+    // Wait at the last picture that has loaded; once the next arrives, play its wave at a watchable speed.
+    const goal = Math.min(want, limitFor(states));
+    if (goal < want) held = true;
+    const step = (goal - p) * (1 - Math.exp(-dt * 7.5));
+    p += held ? Math.min(step, dt * 0.16) : step;
+    if (Math.abs(goal - p) < 0.00004) p = goal;
+    if (goal === want && want - p < 0.002) held = false;
     speed += ((p - before) / dt - speed) * 0.25;
     lean.x += (aim.x - lean.x) * dt * 2.5; lean.y += (aim.y - lean.y) * dt * 2.5;
 
     // Prepare what comes later while the visitor is still reading the headline.
-    if (!photosAsked && ready && (clock > 1 || p > 0.03)) askPhotos();
-    if (!islandAsked && ready && (clock > 1.6 || p > 0.05)) askIsland();
+    if (!photosAsked && ready && (clock > 0.6 || want > 0.03)) askPhotos();
+    if (!islandAsked && ready) askIsland();
 
     let { scene, tide } = sceneAt(p);
     if (scene === 0 || !ready) { if (!setVan(clamp(p / VAN_END)) && !ready) return; }

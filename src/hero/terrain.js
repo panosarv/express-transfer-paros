@@ -56,7 +56,7 @@ function marble(size) {
 }
 
 export async function buildTerrain(small, url) {
-  const res = await fetch(url);
+  const res = await fetch(url, { priority: 'high' });
   if (!res.ok) throw new Error('No terrain');
   const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const w = bmp.width, h = bmp.height;

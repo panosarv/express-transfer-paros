@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { PLACES, placeKeyFor } from '../../data/places';
 import { routeBetween } from '../../data/route';
+import { loadTerrain } from '../../hero/load-terrain';
 import PlaceSign from '../PlaceSign.vue';
 import { trip, openBooking } from '../../booking/store';
 
@@ -41,12 +42,15 @@ function onFrame({ p, marks }) {
 const listen = (t, type, fn) => { t.addEventListener(type, fn, { passive: true }); cleanup.push(() => t.removeEventListener(type, fn)); };
 
 async function start() {
+  const small = innerWidth < 760;
+  // Both downloads start together, ahead of the many van frames.
+  const terrain = loadTerrain(small);
+  terrain.catch(() => {}); // the scene deals with a failure when it gets there
   const { createHero } = await import('../../hero/scene.js');
   if (gone) return;
-  const small = innerWidth < 760;
   const still = () => { live.value = false; root.value?.classList.add('still'); };
   try {
-    hero = createHero(canvas.value, { small, onFrame, onReady: () => { live.value = true; }, onFail: still });
+    hero = createHero(canvas.value, { small, terrain, onFrame, onReady: () => { live.value = true; }, onFail: still });
   } catch { return still(); } // no WebGL: keep the photo, headline and booking bar
   cleanup.push(() => hero.destroy());
   hero.setRoute(...route.value);

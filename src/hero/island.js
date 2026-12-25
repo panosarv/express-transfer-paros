@@ -6,26 +6,13 @@ import {
 import { EXTENT } from './extent.js';
 import { routeBetween } from '../data/route.js';
 import { seaFragment, seaVertex } from './shaders.js';
-import { DEEP, UNIT, WIDE, buildTerrain, heightAt } from './terrain.js';
+import { DEEP, UNIT, WIDE, heightAt } from './terrain.js';
 
 const MID = [(EXTENT.x0 + EXTENT.x1) / 2, (EXTENT.y0 + EXTENT.y1) / 2];
 const world = ([x, y]) => [(x - MID[0]) * UNIT, (y - MID[1]) * UNIT];
 
-/** Builds the terrain off the main thread, or on it where workers can't. */
-function terrain(small) {
-  const url = new URL('/hero/terrain.png', location.href).href;
-  return new Promise((done, fail) => {
-    const here = () => buildTerrain(small, url).then(done, fail);
-    let worker;
-    try { worker = new Worker(new URL('./terrain.worker.js', import.meta.url), { type: 'module' }); } catch { return here(); }
-    worker.onmessage = ({ data }) => { worker.terminate(); if (data.error) here(); else done(data); };
-    worker.onerror = () => { worker.terminate(); here(); };
-    worker.postMessage({ small, url });
-  });
-}
-
-export async function createIsland(small) {
-  const made = await terrain(small);
+/** `made` is what loadTerrain() resolves to. */
+export function createIsland(small, made) {
   const { w, h } = made.field;
   const ground = (x, z) => heightAt(made.field, x / WIDE + 0.5, z / DEEP + 0.5);
 

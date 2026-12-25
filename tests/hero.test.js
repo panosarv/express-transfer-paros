@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { framesAt, sceneAt, TIDES } from '../src/hero/timeline.js';
+import { framesAt, sceneAt, TIDES, limitFor } from '../src/hero/timeline.js';
 
 const times = JSON.parse(fs.readFileSync(new URL('../src/hero/timing.json', import.meta.url)));
 
@@ -21,4 +21,13 @@ test('scenes follow each other without gaps', () => {
   assert.deepEqual(sceneAt(0), { scene: 0, tide: 0 });
   assert.deepEqual(sceneAt(1), { scene: 3, tide: 0 });
   for (const [i, [, end]] of TIDES.entries()) { assert.equal(sceneAt(end - 1e-6).scene, i); assert.ok(sceneAt(end - 1e-6).tide > 0.999); assert.deepEqual(sceneAt(end), { scene: i + 1, tide: 0 }); }
+});
+
+test('the hero waits for what is still loading and skips a failed photo', () => {
+  assert.equal(limitFor(['waiting', 'waiting', 'waiting']), TIDES[0][0]);
+  assert.equal(limitFor(['ready', 'waiting', 'ready']), TIDES[1][0]);
+  assert.equal(limitFor(['ready', 'ready', 'waiting']), TIDES[2][0]);
+  assert.equal(limitFor(['failed', 'ready', 'ready']), 1);
+  assert.equal(limitFor(['ready', 'ready', 'failed']), TIDES[2][0]);
+  assert.equal(limitFor(['ready', 'ready', 'ready']), 1);
 });

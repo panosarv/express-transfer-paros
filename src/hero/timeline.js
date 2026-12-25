@@ -14,6 +14,16 @@ export function framesAt(times, t) {
   return { a: i, b: i + 1, mix: ramp(x, times[i], times[i + 1]) };
 }
 
+/**
+ * How far the hero may play. `states` lists the scenes after the van: 'waiting', 'ready' or 'failed'.
+ * It stops before the first one still loading. A failed photo is skipped; without the island it ends on the photos.
+ */
+export function limitFor(states) {
+  const last = TIDES.length - 1;
+  const stop = states.findIndex((s, i) => s === 'waiting' || (s === 'failed' && i === last));
+  return stop < 0 ? 1 : TIDES[stop][0];
+}
+
 /** Scene index (0 van, 1 and 2 photos, 3 island) and how far the tide has risen into the next one. */
 export function sceneAt(p) {
   for (let i = 0; i < TIDES.length; i++) {
