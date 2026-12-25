@@ -179,7 +179,7 @@ onUnmounted(() => { removeEventListener('pageshow', shown); stop?.abort(); });
       </p>
 
       <div>
-        <div class="two">
+        <div class="two when">
           <div class="field"><label for="b-date">Date</label><input id="b-date" v-model="trip.date" type="date" :min="today" :aria-invalid="!!whenError" aria-describedby="b-when" /></div>
           <div class="field"><label for="b-time">Pickup time on Paros</label><input id="b-time" v-model="trip.time" type="time" :aria-invalid="!!whenError" aria-describedby="b-when" /></div>
         </div>
@@ -210,7 +210,8 @@ form, .flow > div { display: grid; gap: 20px; }
 .kind span { display: block; padding: 8px 0; font-size: 1.125rem; font-weight: 620; color: var(--quiet); border-bottom: 3px solid transparent; cursor: pointer; }
 .kind input:checked + span { color: var(--deep); border-color: var(--gold); }
 .kind input:focus-visible + span { outline: 3px solid var(--gold); outline-offset: 3px; }
-.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 20px; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.when { align-items: end; }
 .flow :deep(.field) { min-width: 0; }
 .flow :deep(.field label) { display: block; margin-bottom: 6px; font-weight: 600; font-size: var(--t-s); }
 .flow :deep(small) { font-size: .85em; font-weight: 400; color: var(--quiet); }
