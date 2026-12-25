@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyTrip, tripProblems, tripSummary, formspreePayload } from '../src/booking/trip.js';
-import { calTarget, calConfig, once } from '../src/booking/cal.js';
 import { routeBetween, routeThrough } from '../src/data/route.js';
 
 const transfer = (over = {}) => ({
@@ -39,28 +38,11 @@ test('custom tour summary lists places and hours', () => {
 });
 
 test('Formspree keeps the field names the endpoint requires', () => {
-  const p = formspreePayload(transfer({ date: '2027-06-01', time: '10:30' }));
+  const p = formspreePayload(transfer({ date: '2027-06-01', time: '10:30' }), { reference: 'ETP-ABC123', status: 'confirmed', payment: 'after' });
   assert.equal(p.name, 'Ana'); assert.equal(p.surname, 'Lee');
   assert.equal(p.pickupLocation, 'Paros National Airport (PAS)'); assert.equal(p.dropoffLocation, 'Naoussa');
   assert.equal(p.bookingDate, '2027-06-01'); assert.equal(p.bookingTime, '10:30'); assert.equal(p.flightNumber, 'A3 622');
-  assert.ok(p.dropoffLocation && formspreePayload(tour()).dropoffLocation, 'tours still send a drop-off value');
-});
-
-test('Cal is off without a username', () => assert.equal(calTarget(transfer(), ''), null));
-test('Cal event depends on the trip', () => {
-  assert.equal(calTarget(transfer(), 'etp'), 'etp/transfer');
-  assert.equal(calTarget(tour(), 'etp'), 'etp/beach-tour');
-});
-test('Cal receives prefilled details and short metadata', () => {
-  const c = calConfig(transfer({ notes: 'x'.repeat(900) }));
-  assert.equal(c.name, 'Ana Lee'); assert.equal(c.email, 'ana@example.com');
-  assert.ok(c.notes.includes('Naoussa'));
-  assert.equal(c['metadata[pickup]'], 'Paros National Airport (PAS)');
-  for (const [k, v] of Object.entries(c)) if (k.startsWith('metadata')) { assert.equal(typeof v, 'string'); assert.ok(v.length <= 500); }
-});
-test('a repeated booking event is counted once', () => {
-  let n = 0; const f = once(() => n++); f({ uid: 'a' }); f({ uid: 'a' }); f({ uid: 'b' });
-  assert.equal(n, 2);
+  assert.ok(p.dropoffLocation && formspreePayload(tour(), {}).dropoffLocation, 'tours still send a drop-off value');
 });
 
 test('a route reversed has the same length and opposite ends', () => {

@@ -1,42 +1,51 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { trip } from '../booking/store';
-import { formspreePayload, isAirport, isPort, tripProblems } from '../booking/trip';
-import { calConfig, calTarget, mountCal } from '../booking/cal';
-import { CAL_ORIGIN, CAL_USERNAME, FORMSPREE, WHATSAPP } from '../data/site';
+import { isAirport, isPort, tripProblems } from '../booking/trip';
+import { getQuote, hasFixedPrice, labelOf, positionOf } from '../booking/price';
+import { bookingStatus, parosToday, whenText } from '../booking/when';
+import { keepBooking, newReference, paymentPage, sendBooking } from '../booking/send';
+import { PHONE, PHONE_HREF, WHATSAPP } from '../data/site';
 import { TOUR_NAMES, tourName } from '../data/tour-names';
-import { placeKeyFor } from '../data/places';
-import { routeBetween } from '../data/route';
 import { trackBookingSubmission, trackGoogleAdsBookingConversion, trackPhoneClick } from '../utils/analytics';
+import BookingDone from './BookingDone.vue';
 import PlaceField from './PlaceField.vue';
 
 defineProps({ heading: { type: String, default: 'h2' } });
-const emit = defineEmits(['step']);
 
-const step = ref('trip');            // trip → time
-const calState = ref('idle');        // idle, loading, ready, booked, failed
-const tried = ref(false);
-const root = ref(null), calBox = ref(null), form = ref(null);
-const sending = ref(false), whenError = ref('');
+const step = ref('trip');            // trip → time → done
+const tried = ref(false), triedTime = ref(false);
+const root = ref(null);
 const place = ref('');
-let stopCal = () => {};
+const pay = ref('after');            // online or after
+const sending = ref(false), failed = ref(false);
+const pricing = ref(false);
+const done = ref(null);
 
 const isTour = computed(() => trip.type === 'tour');
 const problems = computed(() => (tried.value ? tripProblems(trip) : {}));
-const target = computed(() => calTarget(trip, CAL_USERNAME));
-const usesCal = computed(() => target.value && calState.value !== 'failed');
 const arrivalLabel = computed(() => (isAirport(trip.pickup) ? 'Flight number' : isPort(trip.pickup) ? 'Ferry name or number' : ''));
-const km = computed(() => {
-  const [a, b] = [placeKeyFor(trip.pickup), placeKeyFor(trip.dropoff)];
-  return !isTour.value && a && b && a !== b ? routeBetween(a, b)?.km : 0;
-});
-const payload = computed(() => formspreePayload(trip));
-const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const fixed = computed(() => hasFixedPrice(trip));
+const unlocated = computed(() => [trip.pickup, trip.dropoff].some((l) => l && !positionOf(l)));
 
+// The price follows the two places.
+let asked = Promise.resolve(), stop;
+watch(() => [trip.pickup, trip.dropoff, fixed.value], ([from, to, ok]) => {
+  stop?.abort(); trip.quote = null; pricing.value = false;
+  if (!ok || !from || !to || from === to) return;
+  const { signal } = stop = new AbortController();
+  pricing.value = true;
+  asked = getQuote(from, to, signal).then((q) => { if (!signal.aborted) { trip.quote = q; pricing.value = false; } });
+}, { immediate: true });
+
+const today = parosToday();
+const now = ref(Date.now());
+const status = computed(() => bookingStatus(trip.date, trip.time, now.value));
+const whenError = computed(() => (!triedTime.value ? '' : status.value === 'missing' ? 'Choose a date and a time.' : status.value === 'past' ? 'That time has passed. Choose a later one.' : ''));
+const canPay = computed(() => status.value === 'confirmed' && !!trip.quote);
+const paying = computed(() => canPay.value && pay.value === 'online');
+watch(() => [trip.date, trip.time], () => { now.value = Date.now(); });
 watch(arrivalLabel, (l) => { if (!l) trip.arrival = ''; });
-watch([step, usesCal], () => emit('step', step.value === 'time' && usesCal.value ? 'time' : 'trip'));
-onMounted(() => emit('step', 'trip'));
-onUnmounted(() => stopCal());
 
 function addPlace() {
   const v = place.value.trim();
@@ -45,44 +54,47 @@ function addPlace() {
 }
 
 const top = () => { root.value.scrollIntoView({ block: 'start' }); root.value.querySelector('.title').focus({ preventScroll: true }); };
+const firstError = async () => { await nextTick(); root.value.querySelector('[aria-invalid="true"]')?.focus(); };
+async function go(to) { step.value = to; await nextTick(); top(); }
 
 async function next() {
   tried.value = true;
-  await nextTick();
-  if (Object.keys(tripProblems(trip)).length) { root.value.querySelector('[aria-invalid="true"]')?.focus(); return; }
-  step.value = 'time';
-  await nextTick();
-  top();
-  if (target.value) startCal(); 
+  if (Object.keys(tripProblems(trip)).length) return firstError();
+  await asked; // so the price is there before the payment choice
+  go('time');
 }
 
-async function startCal() {
-  calState.value = 'loading';
-  await nextTick();
-  stopCal = mountCal(calBox.value, {
-    origin: CAL_ORIGIN, calLink: target.value, config: calConfig(trip),
-    onReady: () => { calState.value = 'ready'; },
-    onFail: () => { calState.value = 'failed'; stopCal(); },
-    onBooked: () => { calState.value = 'booked'; track(); trackGoogleAdsBookingConversion(); },
-  });
-}
-function back() { stopCal(); calState.value = 'idle'; step.value = 'trip'; nextTick(top); }
-function useForm() { stopCal(); calState.value = 'failed'; }
-
-const track = () => trackBookingSubmission({ type: trip.type, tourType: trip.tour, selectedTourLabel: tourName(trip.tour) });
-
-function send() {
-  whenError.value = !trip.date || !trip.time ? 'Choose a date and a time.' : trip.date < today ? 'Choose a date from today onwards.' : '';
-  if (whenError.value || sending.value) return;
+let reference = '', sent = '';
+async function send() {
+  if (sending.value) return;
+  triedTime.value = true; now.value = Date.now(); failed.value = false;
+  if (whenError.value) return firstError();
   sending.value = true;
-  track();
-  // A native submit, so Formspree can show its own spam check if it needs one.
-  trackGoogleAdsBookingConversion(() => form.value.submit());
+  reference ||= newReference();
+  const booking = {
+    reference, status: status.value, quote: trip.quote, date: trip.date, time: trip.time, when: whenText(trip.date, trip.time), email: trip.email,
+    from: trip.pickup, to: isTour.value ? '' : trip.dropoff, title: isTour.value ? tourName(trip.tour) : `${labelOf(trip.pickup)} to ${labelOf(trip.dropoff)}`,
+    payment: paying.value ? 'online' : status.value === 'confirmed' ? 'after' : 'later',
+  };
+  // The team hears about the booking first, so leaving the payment page never loses it.
+  const same = JSON.stringify([booking, trip]);
+  if (sent !== same && !(await sendBooking(trip, booking))) { sending.value = false; failed.value = true; return; }
+  if (!sent) {
+    trackBookingSubmission({ type: trip.type, tourType: trip.tour, selectedTourLabel: tourName(trip.tour) });
+    trackGoogleAdsBookingConversion();
+  }
+  sent = same;
+  const url = booking.payment === 'online' ? await paymentPage(booking) : null;
+  keepBooking(booking);
+  if (url) { location.assign(url); return; }
+  done.value = { booking, payment: booking.payment === 'online' ? 'off' : '' };
+  sending.value = false;
+  go('done');
 }
-// Coming back from Formspree with the browser's back button must not leave the button stuck.
+// Coming back with the browser's back button must not leave the button stuck.
 const shown = () => { sending.value = false; };
 onMounted(() => addEventListener('pageshow', shown));
-onUnmounted(() => removeEventListener('pageshow', shown));
+onUnmounted(() => { removeEventListener('pageshow', shown); stop?.abort(); });
 </script>
 
 <template>
@@ -133,7 +145,12 @@ onUnmounted(() => removeEventListener('pageshow', shown));
         <p class="tip">We track it and move your pickup if you’re delayed.</p>
       </div>
       <PlaceField v-if="!isTour" id="b-to" v-model="trip.dropoff" label="Drop-off" :error="problems.dropoff" />
-      <p v-if="km" class="tip">About {{ km }} km by road.</p>
+      <div v-if="fixed && trip.pickup && trip.dropoff && trip.pickup !== trip.dropoff" class="price" role="status">
+        <template v-if="trip.quote"><strong>€{{ trip.quote.price }}</strong> for {{ trip.quote.km }} km by road, for the whole car.</template>
+        <template v-else-if="pricing">Working out your price…</template>
+        <template v-else-if="unlocated">To see your price, pick your place from the suggestions or pin it on the map. You can also book now and we’ll send you the price.</template>
+        <template v-else>We’ll send you the price for this trip.</template>
+      </div>
 
       <div class="two">
         <div class="field"><label for="b-pax">Passengers</label><select id="b-pax" v-model.number="trip.passengers"><option v-for="n in 8" :key="n" :value="n">{{ n }}</option></select></div>
@@ -151,31 +168,36 @@ onUnmounted(() => removeEventListener('pageshow', shown));
       <button class="btn wide">Choose a time</button>
     </form>
 
-    <div v-else>
-      <component :is="heading" class="title" tabindex="-1">{{ calState === 'booked' ? 'Request sent' : 'Choose a time' }}</component>
+    <BookingDone v-else-if="step === 'done'" :heading="heading" v-bind="done" />
+
+    <form v-else novalidate @submit.prevent="send">
+      <component :is="heading" class="title" tabindex="-1">When do you need us?</component>
       <p class="recap">
-        <strong>{{ isTour ? tourName(trip.tour) : `${trip.pickup} to ${trip.dropoff}` }}</strong>
-        <button v-if="calState !== 'booked'" class="link" @click="back">Edit trip</button>
+        <strong>{{ isTour ? tourName(trip.tour) : `${labelOf(trip.pickup)} to ${labelOf(trip.dropoff)}` }}</strong>
+        <span v-if="trip.quote">€{{ trip.quote.price }}</span>
+        <button type="button" class="link" @click="go('trip')">Edit trip</button>
       </p>
-      <p role="status">{{ calState === 'booked' ? 'We’ll confirm your booking by email. Nothing more to do for now.' : 'Times are requests. We confirm each one by email.' }}</p>
 
-      <template v-if="usesCal">
-        <p v-if="calState === 'loading'" class="wait">Loading available times…</p>
-        <div ref="calBox" class="cal" />
-        <p v-if="calState !== 'booked'">No time that suits? <button class="link" @click="useForm">Ask for another time</button></p>
-      </template>
-
-      <form v-else ref="form" class="when" method="POST" :action="FORMSPREE" novalidate @submit.prevent="send">
-        <input v-for="(v, k) in payload" :key="k" type="hidden" :name="k" :value="v" />
+      <div>
         <div class="two">
           <div class="field"><label for="b-date">Date</label><input id="b-date" v-model="trip.date" type="date" :min="today" :aria-invalid="!!whenError" aria-describedby="b-when" /></div>
-          <div class="field"><label for="b-time">Time</label><input id="b-time" v-model="trip.time" type="time" :aria-invalid="!!whenError" aria-describedby="b-when" /></div>
+          <div class="field"><label for="b-time">Pickup time on Paros</label><input id="b-time" v-model="trip.time" type="time" :aria-invalid="!!whenError" aria-describedby="b-when" /></div>
         </div>
         <p id="b-when" class="error" role="alert">{{ whenError }}</p>
-        <button class="btn wide" :disabled="sending">{{ sending ? 'Sending request…' : 'Send request' }}</button>
-        <p>Need an answer fast? <a :href="WHATSAPP" target="_blank" rel="noopener noreferrer" @click="trackPhoneClick('booking', 'whatsapp')">Message us on WhatsApp</a>.</p>
-      </form>
-    </div>
+      </div>
+
+      <p v-if="status === 'request'" class="note" role="status"><strong>That’s less than 24 hours away.</strong> We’ll check that a car is free and answer you. Your ride isn’t confirmed until we do.</p>
+
+      <fieldset v-if="canPay" class="pay">
+        <legend>How would you like to pay?</legend>
+        <label><input v-model="pay" type="radio" value="online" /><span>Pay €{{ trip.quote.price }} online now<small>By card, on Stripe’s secure page</small></span></label>
+        <label><input v-model="pay" type="radio" value="after" /><span>Pay after the ride<small>€{{ trip.quote.price }}, to your driver</small></span></label>
+      </fieldset>
+      <p v-else-if="status === 'confirmed'">{{ isTour || !fixed ? 'We’ll agree the price with you before the day.' : 'We’ll send you the price before the ride.' }} You pay after the ride.</p>
+
+      <button class="btn wide" :disabled="sending">{{ sending ? 'Sending…' : status === 'request' ? 'Send request' : paying ? `Book and pay €${trip.quote.price}` : 'Confirm booking' }}</button>
+      <p v-if="failed" class="error" role="alert">Your booking didn’t go through. Try again, <a :href="WHATSAPP" target="_blank" rel="noopener noreferrer" @click="trackPhoneClick('booking', 'whatsapp')">message us on WhatsApp</a> or call <a :href="PHONE_HREF">{{ PHONE }}</a>.</p>
+    </form>
   </div>
 </template>
 
@@ -205,8 +227,15 @@ form > .tip { margin-top: -10px; }
 .places button { background: none; border: 0; width: 32px; height: 32px; font-size: 1.2rem; }
 .wide { width: 100%; }
 .recap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; font-size: 1.1875rem; }
-.cal { min-height: 460px; overflow: auto; }
-.when { max-width: 560px; margin-top: 8px; }
+.price, .note { padding: 14px 18px; background: #fff; border-left: 5px solid var(--gold); border-radius: 4px 12px 12px 4px; }
+.price strong { font-size: 1.5rem; }
+.pay { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }
+.pay legend { margin-bottom: 8px; font-weight: 600; }
+.pay label { position: relative; display: block; cursor: pointer; }
+.pay input { position: absolute; left: 18px; top: 50%; width: 20px; height: 20px; margin: -10px 0 0; accent-color: var(--sea); }
+.pay span { display: block; padding: 13px 16px 13px 52px; font-weight: 600; background: #fff; border: 1.5px solid #7f98a9; border-radius: 10px; }
+.pay input:checked + span { border-color: var(--sea); box-shadow: inset 0 0 0 1px var(--sea); }
+.pay small { display: block; }
 .error:empty { display: none; }
 @media (max-width: 460px) { .two { gap: 14px; } }
 </style>

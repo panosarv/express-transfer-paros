@@ -5,12 +5,9 @@ export const EMAIL = 'info@expresstransferparos.com';
 export const INSTAGRAM = 'https://www.instagram.com/expresstransfer_paros';
 export const FORMSPREE = 'https://formspree.io/f/xldbkeed';
 
-// Cal.com: set these in .env (local) and in Netlify's environment variables.
-export const CAL_USERNAME = import.meta.env.VITE_CAL_USERNAME || '';
-export const CAL_ORIGIN = import.meta.env.VITE_CAL_ORIGIN || 'https://app.cal.com';
 
 export const SERVICES = [
-  { id: 'airport', name: 'Airport transfers', text: 'Door to door from Paros Airport. We track your flight and wait if you’re delayed.', price: 'From €40', time: '15–45 min', photo: 'vito', trip: { type: 'transfer', pickup: 'Paros National Airport (PAS)' } },
+  { id: 'airport', name: 'Airport transfers', text: 'Door to door from Paros Airport. We track your flight and wait if you’re delayed.', price: 'From €36', time: '15–45 min', photo: 'vito', trip: { type: 'transfer', pickup: 'Paros National Airport (PAS)' } },
   { id: 'port', name: 'Port transfers', text: 'Meet and greet at Parikia or Naoussa port. We wait even if the ferry is late.', price: 'From €36', time: '10–30 min', photo: 'parikia', trip: { type: 'transfer', pickup: 'Parikia / Port of Paros' } },
   { id: 'hotel', name: 'Hotel transfers', text: 'Pickups and drop-offs at any hotel or villa on the island.', price: 'From €36', time: 'Any time', photo: 'naoussa', trip: { type: 'transfer' } },
   { id: 'tours', name: 'Island tours', text: 'Half-day or full-day drives with a local guide, on a set route or your own.', price: 'From €200', time: '3–8 hours', photo: 'lefkes', trip: { type: 'tour' } },
