@@ -210,13 +210,16 @@ form, .flow > div { display: grid; gap: 20px; }
 .kind span { display: block; padding: 8px 0; font-size: 1.125rem; font-weight: 620; color: var(--quiet); border-bottom: 3px solid transparent; cursor: pointer; }
 .kind input:checked + span { color: var(--deep); border-color: var(--gold); }
 .kind input:focus-visible + span { outline: 3px solid var(--gold); outline-offset: 3px; }
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 20px; }
 .flow :deep(.field) { min-width: 0; }
 .flow :deep(.field label) { display: block; margin-bottom: 6px; font-weight: 600; font-size: var(--t-s); }
 .flow :deep(small) { font-size: .85em; font-weight: 400; color: var(--quiet); }
 .flow :deep(.field :is(input, select, textarea)) {
   width: 100%; min-height: 50px; padding: 11px 14px; font-size: 1.0625rem; background: #fff; border: 1.5px solid #7f98a9; border-radius: 10px;
 }
+/* iOS gives native date and time boxes their own width, so they overlap in two columns. */
+.flow :is(input[type='date'], input[type='time']) { display: block; min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; }
+.flow input::-webkit-date-and-time-value { text-align: left; }
 .flow :deep([aria-invalid='true']) { border-color: #b3261e !important; }
 .flow :deep(.error) { margin-top: 6px; font-size: .9375rem; font-weight: 560; color: #a3201a; }
 .tip { margin-top: 6px; font-size: .9rem; color: var(--quiet); }
@@ -238,4 +241,5 @@ form > .tip { margin-top: -10px; }
 .pay small { display: block; }
 .error:empty { display: none; }
 @media (max-width: 460px) { .two { gap: 14px; } }
+@media (max-width: 350px) { .two { grid-template-columns: 1fr; } }
 </style>
